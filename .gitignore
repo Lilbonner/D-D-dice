@@ -43,3 +43,5 @@ next-env.d.ts
 # blender: превью-рендеры и автобэкапы .blend1
 /blender/preview/
 *.blend1
+/blender/.cache/
+__pycache__/

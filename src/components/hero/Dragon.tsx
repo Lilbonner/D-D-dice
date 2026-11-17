@@ -6,7 +6,8 @@ import { useAnimations, useCursor, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { useBattle } from "@/components/battle/BattleContext";
 
-// Модель собрана скриптом blender/build_dragon.py. basePath нужен для GitHub Pages (сайт в подпапке).
+// Модель из Tripo AI, подготовлена скриптом blender/prepare_tripo.py (имена костей, Mouth, текстуры 2K,
+// анимации, meshopt). basePath нужен для GitHub Pages (сайт в подпапке).
 const MODEL_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/models/dragon.glb`;
 // Начинаем качать модель сразу при загрузке модуля, а не когда компонент впервые отрендерится.
 useGLTF.preload(MODEL_URL);
@@ -15,6 +16,8 @@ useGLTF.preload(MODEL_URL);
 const FIRE_DELAY = 0.55;
 const FIRE_DURATION = 1;
 const FADE = 0.3;
+// Цвет «накала» чешуи при наведении и выдохе.
+const EMBER = new THREE.Color("#ff4a1a");
 
 const { damp, lerp } = THREE.MathUtils;
 const WORLD_X = new THREE.Vector3(1, 0, 0);
@@ -47,7 +50,7 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
   const rig = useRef<{
     neck: THREE.Object3D;
     head: THREE.Object3D;
-    eyes: THREE.MeshStandardMaterial;
+    skin: THREE.MeshStandardMaterial;
     actions: typeof actions;
     mixer: THREE.AnimationMixer;
   }>(null!);
@@ -61,9 +64,13 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
   useCursor(hovered && !defeated);
   // viewport.width — ширина экрана в единицах сцены: на телефоне дракон меньше и выше текста,
   // на широком экране — правее, чтобы не прятаться за заголовком.
-  const width = useThree((s) => s.viewport.width);
-  // Размах крыльев модели ≈ 6.2 единицы — на узком экране он должен уместиться по ширине.
-  const fit = Math.min(0.75, width / 6.6);
+  const { width, height } = useThree((s) => s.viewport);
+  // Размах крыльев модели ≈ 3.6 единицы — на узком экране он должен уместиться по ширине.
+  const fit = Math.min(0.75, width / 4);
+  // На портретном экране текст занимает низ — дракона ставим под шапку. Верх кадра на уровне
+  // 0.6 + height/2 (камера на высоте 0.6), шапка ~0.45; крылья во взмахе Flap поднимаются до 3.9 единиц модели.
+  // На широком экране — внизу справа.
+  const lift = height > width ? 0.6 + height / 2 - 0.45 - 3.9 * fit : -0.95;
 
   // Кости и материалы ищем по именам из Blender (точки из имён GLTFLoader убирает: "Wing.L" → "WingL").
   // Точку пасти (пустышка Mouth на кости головы) отдаём FireBreath.
@@ -71,10 +78,17 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
     rig.current = {
       neck: nodes.Neck2,
       head: nodes.Head,
-      eyes: materials.Eyes as THREE.MeshStandardMaterial,
+      skin: materials.DragonSkin as THREE.MeshStandardMaterial,
       actions,
       mixer,
     };
+    // Свечение задаём сами: у модели нет отдельного материала глаз, «раскаляется» вся чешуя.
+    // emissiveMap = текстура цвета: светится рисунок чешуи, а не плоская заливка.
+    const skin = rig.current.skin;
+    skin.emissive.copy(EMBER);
+    skin.emissiveMap = skin.map;
+    skin.emissiveIntensity = 0;
+    skin.needsUpdate = true; // новая карта — шейдер нужно пересобрать
     mouthRef.current = nodes.Mouth;
   }, [nodes, materials, actions, mixer, mouthRef]);
 
@@ -128,18 +142,18 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
       }
     }
 
-    // Глаза: hover и выдох разжигают, поражение гасит. С reduced motion — сразу (t = 1).
-    const eyes = rig.current.eyes;
+    // Накал чешуи: hover и выдох разогревают, поражение гасит. С reduced motion — сразу (t = 1).
+    const skin = rig.current.skin;
     const t = reduceMotion ? 1 : 1 - Math.exp(-8 * delta);
-    const glow = defeated ? 0 : exhaling ? 6 : hovered ? 4 : 1.5;
-    eyes.emissiveIntensity = lerp(eyes.emissiveIntensity, glow, t);
+    const glow = defeated ? 0 : exhaling ? 2.5 : hovered ? 1 : 0;
+    skin.emissiveIntensity = lerp(skin.emissiveIntensity, glow, t);
   });
 
   return (
     <group
       ref={root}
       scale={fit}
-      position={[Math.max(0, width / 2 - 2.8), -0.95 + (0.75 - fit) * 1.5, 0]}
+      position={[Math.max(0, width / 2 - 2.8), lift, 0]}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
@@ -147,7 +161,7 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
       onPointerOut={() => setHovered(false)}
       onClick={() => {
         if (defeated || breathing) return;
-        // Reduced motion: без анимации и огня — только вспышка глаз.
+        // Reduced motion: без анимации и огня — только короткий накал чешуи.
         if (reduceMotion) {
           fireRef.current = 0.6;
           return;

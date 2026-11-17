@@ -18,7 +18,8 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_GLB = os.path.join(ROOT, "public", "models", "dragon.glb")
+# На сайте сейчас дракон из Tripo (prepare_tripo.py); процедурный экспортируется рядом со своим .blend.
+OUT_GLB = os.path.join(ROOT, "blender", "dragon_procedural.glb")
 OUT_BLEND = os.path.join(ROOT, "blender", "dragon.blend")
 TEX_DIR = os.path.join(ROOT, "blender", "textures")
 PREVIEW_DIR = os.environ.get("DRAGON_PREVIEW_DIR", os.path.join(ROOT, "blender", "preview"))

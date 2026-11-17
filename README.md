@@ -1,7 +1,7 @@
 # Логово Игниса: d20 против дракона
 
-Демо для собеседования на Next.js (App Router): 3D-дракон из Blender (скелет и анимации) на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
-Правила упрощены по D&D 5e SRD. Внешних ассетов нет: дракон собран скриптом в Blender с нуля, цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin.
+Демо для собеседования на Next.js (App Router): 3D-дракон со скелетом и анимациями на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
+Правила упрощены по D&D 5e SRD. Модель дракона сгенерирована в Tripo AI и доработана в Blender (см. ниже); цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin — в рантайме нет запросов к чужим доменам.
 
 ## Запуск
 
@@ -30,15 +30,17 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 - **`Hero.tsx`** — сцена через `dynamic(() => import("./HeroScene"), { ssr: false })` и постер на время загрузки.
   *Почему:* WebGL есть только в браузере, а three.js уезжает в отдельный чанк и не мешает LCP. HP дракона берётся из общего контекста боя.
 - **`HeroScene.tsx`** — `<Canvas dpr={[1, 2]}>`, `frameloop` `"always"`/`"never"` по `useInView`: вне экрана цикл рендера стоит. Здесь же два ref: точка пасти и «сколько ещё длится выдох» (клик пишет, `useFrame` читает, без ре-рендеров). drei `Float` и `Sparkles`.
-- **`Dragon.tsx`** — GLB-модель из Blender (см. раздел ниже):
-  - `useGLTF(url)` внутри `<Suspense>` (в `HeroScene`), `useGLTF.preload` начинает загрузку сразу при импорте модуля. URL учитывает `basePath` (GitHub Pages);
+- **`Dragon.tsx`** — GLB-модель (Tripo → Blender, см. раздел ниже):
+  - `useGLTF(url)` внутри `<Suspense>` (в `HeroScene`), `useGLTF.preload` начинает загрузку сразу при импорте модуля. URL учитывает `basePath` (GitHub Pages). Геометрия сжата meshopt — drei распаковывает её встроенным декодером, без CDN;
   - `useAnimations(animations, ref)` — миксер и клипы по именам из Blender. Одна «базовая» анимация по состоянию: `Idle` → hover `Flap` → клик `Breath` → HP 0 `Defeated`; смена — `fadeOut`/`fadeIn` (crossfade). `Breath` и `Defeated` — `LoopOnce` + `clampWhenFinished`, конец `Breath` ловим событием миксера `finished`;
   - огонь стартует с задержкой, когда голова в `Breath` идёт вперёд; точка пасти — пустышка `Mouth` из модели (`nodes.Mouth`);
   - слежение за курсором **поверх** анимации: миксер уже выставил кости в этом кадре, а мы доворачиваем `Neck2` и `Head` вокруг мировых осей (мировая ось → локальная через обратный мировой кватернион кости). `damp` и `lerp` с `1 - exp(-k·delta)` не зависят от FPS;
-  - кости, материал глаз и actions лежат в `ref`: правило React Compiler запрещает мутировать значения, которые вернул хук;
+  - «накал» чешуи при hover и выдохе: `emissive` материала с `emissiveMap = map` — светится рисунок текстуры, а не плоская заливка (`needsUpdate`, потому что меняется набор карт и шейдер пересобирается);
+  - кости, материал и actions лежат в `ref`: правило React Compiler запрещает мутировать значения, которые вернул хук;
   - события R3F по `SkinnedMesh` (Raycaster учитывает скиннинг): hover со `stopPropagation` и `useCursor`, клик — `Breath` и огонь;
   - контекст боя внутри `<Canvas>`: R3F 9 пробрасывает его сам;
-  - 2 draw call (тело и глаза), ~10k треугольников, текстуры WebP, файл 1,3 МБ.
+  - раскладка по реальным границам модели: в позе скелета она занимает по высоте 0.4…3.4, во взмахе крылья поднимаются до 3.9 — на портретном экране верх держим под шапкой;
+  - 1 draw call, ~19k треугольников, текстуры 2K WebP, файл 2 МБ (исходник из Tripo — 17,8 МБ).
 - **`FireBreath.tsx`** — `InstancedMesh` на 160 частиц = **один draw call**. Пул частиц, кольцевой индекс, `setMatrixAt` / `setColorAt`. Аддитивное смешивание: «затухание» — это уход цвета в чёрный, отдельная прозрачность не нужна. `getWorldPosition` / `getWorldDirection` переводят точку пасти из локального пространства головы в мировое. `frustumCulled={false}`: bounding sphere считается один раз, улетевшие частицы иначе пропадали бы.
 
 ### 2. d20 (`battle/d20Math.ts`, `battle/D20.tsx`)
@@ -71,12 +73,29 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 ### 6. Next.js и доступность
 - `metadata` (title template, OpenGraph) в `app/layout.tsx` и `app/bestiary/page.tsx`; шрифты `Cormorant_SC` и `Alegreya` через `next/font/google` с кириллицей.
 - `next.config.ts`: `output: "export"`, `basePath` из `NEXT_PUBLIC_BASE_PATH`. Ссылки только через `<Link>`, он сам подставляет `basePath`.
-- prefers-reduced-motion: нет Float, крыльев, слежения и огня (клик — вспышка глаз), Sparkles стоят, нет reveal и pin, бросок мгновенный, без тряски и счётчика, layout-анимации отключает `MotionConfig`.
+- prefers-reduced-motion: нет Float, анимаций дракона, слежения и огня (клик — короткий накал чешуи), Sparkles стоят, нет reveal и pin, бросок мгновенный, без тряски и счётчика, layout-анимации отключает `MotionConfig`.
 - `aria-live` на результате броска; модалка бестиария — `role="dialog"`, `aria-modal`, фокус на «Закрыть», Escape, возврат фокуса на карточку.
 - Адаптив проверен на 375px: 3D масштабируется по `viewport.width`, кость ещё и по высоте экрана в пикселях (интерфейс боя занимает фиксированные пиксели), кнопки не ниже 44px, модалка прокручивается.
 
-## 3D-модель дракона в Blender: `blender/build_dragon.py`
-Один скрипт собирает модель с нуля, без внешних ассетов (Blender 5.1, около минуты на CPU):
+## Модель на сайте: Tripo AI → Blender → GLB (`blender/prepare_tripo.py`)
+Сетка, текстуры 8K и автоматический риг (55 костей, без анимаций) сгенерированы в Tripo AI. Доработка — скриптами:
+
+```powershell
+node blender/meshopt.mjs decode "<путь к tripo>.glb" blender/.cache/tripo_decoded.glb
+& "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --background --factory-startup --python blender/prepare_tripo.py -- blender/.cache/tripo_decoded.glb blender/.cache/dragon_raw.glb
+node blender/meshopt.mjs encode blender/.cache/dragon_raw.glb public/models/dragon.glb
+```
+
+- **meshopt:** Blender 5.1 не импортирует `EXT_meshopt_compression`, поэтому сначала распаковка (`@gltf-transform` + `meshoptimizer`), в конце — снова сжатие с квантованием.
+- **Масштаб** к высоте 3 единицы и «запекание» трансформа (`transform_apply`): у костей и вершин scale = 1.
+- **Имена костей:** Tripo называет их шаблонно (`bone_44`, а `tripo::Tail_0` на деле — кисть передней лапы). Переименованы по положению в скелете (`Neck2`, `Head`, `WingArm.L`…); группы вершин переименовываются вместе с костями.
+- **Пустышка `Mouth`** на кончике морды (кость `Snout`) — точка вылета огня.
+- **Текстуры 8192 → 2048, WebP:** 17,4 МБ текстур было бы неподъёмно для телефона (и по сети, и в видеопамяти).
+- **Анимации** `Idle`, `Flap`, `Breath`, `Defeated` — теми же хелперами, что и у процедурного дракона. У рига Tripo нет костей хвоста и челюсти, поэтому хвост не анимируется, а выдох — это выпад шеей.
+- **Лицензия:** на бесплатном тарифе Tripo модели публикуются под CC BY 4.0 — перед публикацией проверить условия своего тарифа и указать авторство.
+
+## Процедурный дракон в Blender: `blender/build_dragon.py`
+Первая версия, которую можно показать как «умею и руками»: скрипт собирает модель с нуля, без внешних ассетов (Blender 5.1, около минуты на CPU):
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --background --factory-startup --python blender/build_dragon.py -- --stage full
@@ -87,11 +106,11 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 - **Запекание (Cycles):** normal map и цвет — с high-poly на low-poly (selected to active, cage), AO — с самой low-poly (high-poly скрыт, иначе лучи упирались бы в него). AO домножен на цвет, поэтому в three.js нужна одна цветная текстура.
 - **Скелет:** 37 костей (позвоночник, шея, голова, челюсть, хвост, лапы, крылья с пальцами). Веса — по расстоянию до отрезка кости (1/d⁴, три ближайшие); шипы и когти жёстко привязаны к ближайшей кости, чтобы не растягивались. Нижняя челюсть — отдельный кусок, поэтому пасть открывается с настоящим зазором.
 - **Анимации (actions):** `Idle`, `Flap`, `Breath` (выдох огня), `Defeated`. Повороты задаются вокруг мировых осей и пересчитываются в локальные (`R⁻¹·q·R`); правая сторона — зеркало левой.
-- **Экспорт:** `public/models/dragon.glb` (1,3 МБ: скин, 4 анимации, WebP-текстуры) плюс пустышка `Mouth` на кости `Head` — точка, откуда вылетает огонь.
+- **Экспорт:** `blender/dragon_procedural.glb` (1,3 МБ: скин, 4 анимации, WebP-текстуры) плюс пустышка `Mouth` на кости `Head`. Те же имена костей и анимаций — его можно подставить в `Dragon.tsx` вместо модели из Tripo.
 - Исходник `blender/dragon.blend` и запечённые PNG лежат рядом.
 
 ## Чего здесь нет (и что сказать)
-- **Draco / Meshopt / KTX2:** модель не сжата. Draco drei по умолчанию тянул бы декодер с CDN (его пришлось бы положить в `public/`); для 1,3 МБ это не критично.
+- **Draco / KTX2:** выбран meshopt — его декодер встроен в drei. Draco drei по умолчанию тянул бы декодер с CDN (пришлось бы положить его в `public/`). Текстуры в KTX2 (сжатые прямо в видеопамяти) — следующий шаг, если 2K WebP окажется тяжёлым на телефонах.
 - **Постпроцессинг (Bloom):** отдельный пакет `@react-three/postprocessing`, не подключал.
 - **Shadow maps:** дорого; вместо них `ContactShadows` под костью.
 - **drei `Text` / `Environment preset`:** тянут шрифт и HDR из сети. Цифры кости — `CanvasTexture` с системным шрифтом.
