@@ -1,5 +1,7 @@
 # Логово Игниса: d20 против дракона
 
+**Сайт:** https://lilbonner.github.io/D-D-dice/
+
 Демо для собеседования на Next.js (App Router): 3D-дракон со скелетом и анимациями на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
 Правила упрощены по D&D 5e SRD. Модель дракона сгенерирована в Tripo AI и доработана в Blender (см. ниже); цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin — в рантайме нет запросов к чужим доменам.
 
@@ -12,10 +14,10 @@ npm run lint
 npm run build      # статический экспорт в папку out/
 ```
 
-Сборка под GitHub Pages (сайт живёт в подпапке `/<repo>`), в PowerShell:
+Деплой на GitHub Pages (`scripts/deploy-pages.mjs`): сборка с `NEXT_PUBLIC_BASE_PATH=/D-D-dice` — сайт живёт в подпапке репозитория, — затем `out/` пушится в ветку `gh-pages`. Файл `.nojekyll` обязателен: иначе Jekyll на Pages выкинет папку `_next/`.
 
 ```powershell
-$env:NEXT_PUBLIC_BASE_PATH = "/base3-demo"; npm run build
+npm run deploy
 ```
 
 ## Стек

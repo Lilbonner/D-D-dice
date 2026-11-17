@@ -25,7 +25,8 @@ export default function Home() {
         </MotionLink>
       </section>
       <footer className="px-5 pb-10 text-xs text-muted sm:px-10">
-        Игнис — вымышленный дракон, демо-проект. Правила упрощены по D&amp;D 5e SRD.
+        Игнис — вымышленный дракон, демо-проект. Правила упрощены по D&amp;D 5e SRD. 3D-модель дракона
+        сгенерирована в Tripo AI и доработана в Blender.
       </footer>
     </BattleProvider>
   );
