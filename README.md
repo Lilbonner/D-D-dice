@@ -1,7 +1,7 @@
 # Логово Игниса: d20 против дракона
 
-Демо для собеседования на Next.js (App Router): процедурный 3D-дракон на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
-Правила упрощены по D&D 5e SRD. Внешних ассетов нет: дракон собран из примитивов three.js, цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin.
+Демо для собеседования на Next.js (App Router): 3D-дракон из Blender (скелет и анимации) на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
+Правила упрощены по D&D 5e SRD. Внешних ассетов нет: дракон собран скриптом в Blender с нуля, цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin.
 
 ## Запуск
 
@@ -30,13 +30,15 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 - **`Hero.tsx`** — сцена через `dynamic(() => import("./HeroScene"), { ssr: false })` и постер на время загрузки.
   *Почему:* WebGL есть только в браузере, а three.js уезжает в отдельный чанк и не мешает LCP. HP дракона берётся из общего контекста боя.
 - **`HeroScene.tsx`** — `<Canvas dpr={[1, 2]}>`, `frameloop` `"always"`/`"never"` по `useInView`: вне экрана цикл рендера стоит. Здесь же два ref: точка пасти и «сколько ещё длится выдох» (клик пишет, `useFrame` читает, без ре-рендеров). drei `Float` и `Sparkles`.
-- **`Dragon.tsx`**:
-  - процедурная геометрия: туловище — `latheGeometry` по профилю, лапы и шея — `capsuleGeometry`, рога и морда — `coneGeometry`, крылья — `shapeGeometry`, хвост — `tubeGeometry` по `CatmullRomCurve3`. `flatShading` и мало сегментов: low-poly как стиль;
-  - иерархия групп-шарниров: шея → голова → челюсть, крылья на плечах (левое — то же крыло со `scale-x={-1}`);
-  - `useFrame((state, delta) => …)` меняет только ref: голова догоняет курсор через `MathUtils.damp`, глаза — `lerp` с долей `1 - exp(-k·delta)`. Обе формулы не зависят от FPS;
-  - события R3F (под капотом Raycaster): hover с `stopPropagation` и `useCursor`, клик запускает огонь;
-  - контекст боя внутри `<Canvas>`: R3F 9 пробрасывает его сам. При HP 0 дракон в позе «повержен».
-  - ~25 мешей = ~25 draw calls. Для демо нормально; при необходимости геометрии объединяют через `mergeGeometries`.
+- **`Dragon.tsx`** — GLB-модель из Blender (см. раздел ниже):
+  - `useGLTF(url)` внутри `<Suspense>` (в `HeroScene`), `useGLTF.preload` начинает загрузку сразу при импорте модуля. URL учитывает `basePath` (GitHub Pages);
+  - `useAnimations(animations, ref)` — миксер и клипы по именам из Blender. Одна «базовая» анимация по состоянию: `Idle` → hover `Flap` → клик `Breath` → HP 0 `Defeated`; смена — `fadeOut`/`fadeIn` (crossfade). `Breath` и `Defeated` — `LoopOnce` + `clampWhenFinished`, конец `Breath` ловим событием миксера `finished`;
+  - огонь стартует с задержкой, когда голова в `Breath` идёт вперёд; точка пасти — пустышка `Mouth` из модели (`nodes.Mouth`);
+  - слежение за курсором **поверх** анимации: миксер уже выставил кости в этом кадре, а мы доворачиваем `Neck2` и `Head` вокруг мировых осей (мировая ось → локальная через обратный мировой кватернион кости). `damp` и `lerp` с `1 - exp(-k·delta)` не зависят от FPS;
+  - кости, материал глаз и actions лежат в `ref`: правило React Compiler запрещает мутировать значения, которые вернул хук;
+  - события R3F по `SkinnedMesh` (Raycaster учитывает скиннинг): hover со `stopPropagation` и `useCursor`, клик — `Breath` и огонь;
+  - контекст боя внутри `<Canvas>`: R3F 9 пробрасывает его сам;
+  - 2 draw call (тело и глаза), ~10k треугольников, текстуры WebP, файл 1,3 МБ.
 - **`FireBreath.tsx`** — `InstancedMesh` на 160 частиц = **один draw call**. Пул частиц, кольцевой индекс, `setMatrixAt` / `setColorAt`. Аддитивное смешивание: «затухание» — это уход цвета в чёрный, отдельная прозрачность не нужна. `getWorldPosition` / `getWorldDirection` переводят точку пасти из локального пространства головы в мировое. `frustumCulled={false}`: bounding sphere считается один раз, улетевшие частицы иначе пропадали бы.
 
 ### 2. d20 (`battle/d20Math.ts`, `battle/D20.tsx`)
@@ -89,7 +91,7 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 - Исходник `blender/dragon.blend` и запечённые PNG лежат рядом.
 
 ## Чего здесь нет (и что сказать)
-- **glTF на странице:** модель уже экспортирована в `public/models/dragon.glb`, но на сайте пока процедурный дракон. Подключается через `useGLTF` в `<Suspense>`, анимации — `useAnimations`. Draco здесь не включён: drei по умолчанию тянул бы декодер с CDN.
+- **Draco / Meshopt / KTX2:** модель не сжата. Draco drei по умолчанию тянул бы декодер с CDN (его пришлось бы положить в `public/`); для 1,3 МБ это не критично.
 - **Постпроцессинг (Bloom):** отдельный пакет `@react-three/postprocessing`, не подключал.
 - **Shadow maps:** дорого; вместо них `ContactShadows` под костью.
 - **drei `Text` / `Environment preset`:** тянут шрифт и HDR из сети. Цифры кости — `CanvasTexture` с системным шрифтом.

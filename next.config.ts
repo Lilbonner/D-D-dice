@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   // Статический экспорт: `npm run build` кладёт готовый HTML/JS/CSS в папку out/.
   output: "export",
   basePath,
+  // То же значение — в клиентский код (путь к GLB-модели), подставляется при сборке.
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   // На статике нет сервера, который оптимизирует картинки для next/image.
   images: { unoptimized: true },
   turbopack: {
