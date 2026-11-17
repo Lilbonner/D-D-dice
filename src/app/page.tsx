@@ -1,28 +1,32 @@
 import { Hero } from "@/components/hero/Hero";
-import { Approach } from "@/components/Approach";
-import { ScrollStory } from "@/components/story/ScrollStory";
+import { Rules } from "@/components/Rules";
+import { Battle } from "@/components/battle/Battle";
+import { BattleProvider } from "@/components/battle/BattleContext";
 import { MotionLink } from "@/components/MotionLink";
 
+// Страница остаётся серверной: клиентский провайдер просто оборачивает children.
 export default function Home() {
   return (
-    <>
+    <BattleProvider>
       <Hero />
-      <Approach />
-      <ScrollStory />
+      <Rules />
+      <Battle />
       <section aria-labelledby="cta-title" className="flex flex-col items-start gap-6 px-5 py-24 sm:px-10">
-        <h2 id="cta-title" className="text-3xl font-semibold sm:text-4xl">
-          Есть идея? Сделаем её живой.
+        <h2 id="cta-title" className="font-display text-4xl font-bold sm:text-5xl">
+          Узнай врага в лицо
         </h2>
         <MotionLink
-          href="/work"
-          className="rounded-full border border-white/20 px-6 py-3 text-sm"
-          whileHover={{ scale: 1.05, backgroundColor: "rgba(255, 255, 255, 0.08)" }}
+          href="/bestiary"
+          className="rounded-full border border-gold/50 px-6 py-3"
+          whileHover={{ scale: 1.05, borderColor: "#ff7a2f" }}
           whileTap={{ scale: 0.95 }}
         >
-          Наши работы →
+          Открыть бестиарий →
         </MotionLink>
       </section>
-      <footer className="px-5 pb-10 text-xs text-muted sm:px-10">Orbita Studio — вымышленная студия, демо-проект.</footer>
-    </>
+      <footer className="px-5 pb-10 text-xs text-muted sm:px-10">
+        Игнис — вымышленный дракон, демо-проект. Правила упрощены по D&amp;D 5e SRD.
+      </footer>
+    </BattleProvider>
   );
 }

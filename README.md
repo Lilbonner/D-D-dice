@@ -1,7 +1,7 @@
-# Orbita Studio: демо для собеседования
+# Логово Игниса: d20 против дракона
 
-Лендинг вымышленной студии на Next.js (App Router) с React Three Fiber, GSAP ScrollTrigger и Motion (бывший Framer Motion).
-Всё 3D собрано процедурно: внешних моделей, текстур и HDR нет.
+Демо для собеседования на Next.js (App Router): процедурный 3D-дракон на React Three Fiber, бросок d20 на GSAP и интерфейс боя на Motion.
+Правила упрощены по D&D 5e SRD. Внешних ассетов нет: дракон собран из примитивов three.js, цифры на d20 нарисованы в `CanvasTexture`, шрифты `next/font` отдаются со своего origin.
 
 ## Запуск
 
@@ -24,56 +24,61 @@ Next.js 16.4.6, React 19.3, TypeScript, Tailwind 4, three 0.187, @react-three/fi
 
 ## Что где и как объяснить на собеседовании
 
-### 1. Hero со сценой: `src/components/hero/`
-- **`Hero.tsx`** подключает сцену через `dynamic(() => import("./HeroScene"), { ssr: false })`.
-  *Почему:* WebGL есть только в браузере, на сервере `<Canvas>` рендерить нечего. Отдельный чанк к тому же убирает three.js (несколько сотен КБ) из основного бандла и не портит LCP. Пока чанк грузится, показываем градиент-постер. `dynamic` с `ssr: false` можно вызывать только в клиентском компоненте, поэтому в файле стоит `'use client'`.
-- **`HeroScene.tsx`**: `<Canvas dpr={[1, 2]}>`, свет, камера.
-  *dpr:* на телефоне с плотностью 3x рендер в 2x даёт в 2,25 раза меньше пикселей, а на глаз разницы почти нет.
-  *frameloop:* пока hero виден, стоит `"always"`. Когда он уходит с экрана (`useInView` из motion, внутри IntersectionObserver), ставим `"never"`, и цикл рендера останавливается.
-- **`Knot.tsx`** — torus knot на `MeshStandardMaterial` (PBR: roughness/metalness).
-  - `useFrame((state, delta) => …)` меняет `mesh.current.rotation` через ref. *Почему не setState:* иначе React перерисовывал бы компонент 60 раз в секунду. Скорость умножается на `delta`, поэтому не зависит от FPS.
-  - Параллакс: `state.pointer` (−1..1) и `MathUtils.damp` для плавного догоняния.
-  - Hover и click (`onPointerOver` / `onClick`, под капотом Raycaster) меняют state только в момент события. Плавный переход цвета и масштаба считается в `useFrame` через `lerp` с коэффициентом `1 - exp(-k·delta)`, который тоже не зависит от FPS.
-  - `useCursor` из drei меняет курсор на pointer при наведении.
-  - Внешняя `<group scale={fit}>` уменьшает фигуру на узких экранах (`viewport.width`).
+Пути ниже — от `src/components/`, если не указано иное.
 
-### 2. InstancedMesh: `src/components/hero/Particles.tsx`
-- 3000 кубов — это **один** `InstancedMesh` и **один draw call**. 3000 отдельных `<mesh>` дали бы 3000 draw calls, и CPU не успевал бы их отправлять.
-- Каждый кадр матрица каждого инстанса собирается через вспомогательный `Object3D` → `setMatrixAt(i, matrix)`, в конце ставится `instanceMatrix.needsUpdate = true`.
-- Случайные параметры считаются один раз при загрузке модуля, а не при рендере (рендер должен быть чистым).
+### 1. Hero: живой дракон (`hero/`)
+- **`Hero.tsx`** — сцена через `dynamic(() => import("./HeroScene"), { ssr: false })` и постер на время загрузки.
+  *Почему:* WebGL есть только в браузере, а three.js уезжает в отдельный чанк и не мешает LCP. HP дракона берётся из общего контекста боя.
+- **`HeroScene.tsx`** — `<Canvas dpr={[1, 2]}>`, `frameloop` `"always"`/`"never"` по `useInView`: вне экрана цикл рендера стоит. Здесь же два ref: точка пасти и «сколько ещё длится выдох» (клик пишет, `useFrame` читает, без ре-рендеров). drei `Float` и `Sparkles`.
+- **`Dragon.tsx`**:
+  - процедурная геометрия: туловище — `latheGeometry` по профилю, лапы и шея — `capsuleGeometry`, рога и морда — `coneGeometry`, крылья — `shapeGeometry`, хвост — `tubeGeometry` по `CatmullRomCurve3`. `flatShading` и мало сегментов: low-poly как стиль;
+  - иерархия групп-шарниров: шея → голова → челюсть, крылья на плечах (левое — то же крыло со `scale-x={-1}`);
+  - `useFrame((state, delta) => …)` меняет только ref: голова догоняет курсор через `MathUtils.damp`, глаза — `lerp` с долей `1 - exp(-k·delta)`. Обе формулы не зависят от FPS;
+  - события R3F (под капотом Raycaster): hover с `stopPropagation` и `useCursor`, клик запускает огонь;
+  - контекст боя внутри `<Canvas>`: R3F 9 пробрасывает его сам. При HP 0 дракон в позе «повержен».
+  - ~25 мешей = ~25 draw calls. Для демо нормально; при необходимости геометрии объединяют через `mergeGeometries`.
+- **`FireBreath.tsx`** — `InstancedMesh` на 160 частиц = **один draw call**. Пул частиц, кольцевой индекс, `setMatrixAt` / `setColorAt`. Аддитивное смешивание: «затухание» — это уход цвета в чёрный, отдельная прозрачность не нужна. `getWorldPosition` / `getWorldDirection` переводят точку пасти из локального пространства головы в мировое. `frustumCulled={false}`: bounding sphere считается один раз, улетевшие частицы иначе пропадали бы.
 
-### 3. GSAP + ScrollTrigger
-- **`src/lib/gsap.ts`** — `gsap.registerPlugin(ScrollTrigger, useGSAP)`, регистрация один раз.
-- **`src/components/Approach.tsx`**: `gsap.from("[data-reveal]", { y, autoAlpha, stagger, scrollTrigger })` — заголовок и карточки появляются по очереди.
-  *Cleanup:* `useGSAP` работает внутри `gsap.context()` и при размонтировании сам вызывает `revert()`: убирает твины и ScrollTrigger'ы. С обычным `useEffect` пришлось бы писать это руками, иначе триггеры копились бы при переходах между страницами. `scope` ограничивает селектор этой секцией.
-  GSAP анимирует `<li>`, а Motion — `<article>` внутри. Так две библиотеки не спорят за один `transform`.
-- **`src/components/story/ScrollStory.tsx` + `ScrollScene.tsx`**: pin + scrub, **GSAP анимирует объект three.js**.
-  - `gsap.timeline({ scrollTrigger: { pin: true, scrub: 1, end: "+=150%" } })` закрепляет секцию на полторы высоты экрана.
-  - `.to(mesh.current.rotation, …)` и `.to(camera.position, { z }, "<")`: GSAP меняет обычные числовые свойства объектов three.js. `"<"` значит «одновременно с предыдущим твином».
-  - Здесь `<Canvas frameloop="demand">`: сцена статична, пока не крутишь колесо. Кадр рисуется только по `invalidate()`, который вызывается в `onUpdate` таймлайна. Это экономит батарею.
+### 2. d20 (`battle/d20Math.ts`, `battle/D20.tsx`)
+- `IcosahedronGeometry(1, 0)` — non-indexed, грань `i` = вершины `3i..3i+2`. Для каждой грани считаем нормаль, центр и «верх» цифры.
+- Номера как у настоящей кости: противоположные грани в сумме дают 21.
+- **Своя UV-развёртка + атлас `CanvasTexture`**: 20 треугольников в одной текстуре 5×4 → один материал, нет z-fighting. `1 − v`, потому что у `CanvasTexture` `flipY = true`. `colorSpace = SRGBColorSpace`, иначе цвета блёклые.
+- **Кватернионы** (`faceQuaternion`): `setFromUnitVectors` поворачивает нормаль грани на камеру, `setFromAxisAngle` выравнивает крен, чтобы цифра стояла прямо. `q2.multiply(q1)` = сначала q1, потом q2.
+- **Полные обороты — через Euler**: у кватерниона «+2π» — та же ориентация, slerp не стал бы крутить кость. Поэтому твиним `rotation` к `target + 2πk`, предварительно нормализовав текущий угол.
+- В dev-режиме модуль сам проверяет математику через `console.assert` (сумма 21, грань смотрит в камеру, цифра стоит прямо).
 
-### 4. Motion (Framer Motion)
-- **Микровзаимодействия:** `whileHover` / `whileTap` на карточках (`Approach.tsx`, `ProjectGrid.tsx`) и кнопках (`MotionLink.tsx`, это `motion.create(Link)`).
-- **Переход между страницами: `src/app/template.tsx`.** `template` пересоздаётся при каждой навигации (в отличие от `layout`), поэтому `initial → animate` проигрывается на каждой странице.
-  *Анимируется только opacity:* `transform` на предке превращает его в containing block для `position: fixed`, и GSAP pin бы сломался.
-  *Почему exit делается не здесь:* App Router сразу размонтирует старую страницу, поэтому `AnimatePresence` + `exit` на уровне роута работает только через хаки с внутренним контекстом роутера. В продакшене это решают так или через View Transitions API.
-- **`AnimatePresence` с exit: `src/components/ProjectGrid.tsx`.** `mode="wait"` и `key={selected.id}`: при смене проекта старый блок доигрывает `exit`, потом входит новый.
+### 3. GSAP
+- **`lib/gsap.ts`** — регистрация плагинов один раз.
+- **`Rules.tsx`** — `gsap.from("[data-reveal]", { stagger, scrollTrigger })` в `useGSAP` со `scope`. Cleanup не пишем: `useGSAP` сам вызывает `revert()` при размонтировании. GSAP двигает `<li>`, Motion — `<article>` внутри, чтобы не спорить за один `transform`.
+- **`battle/DiceScene.tsx`** — pin + scrub: `.from(camera.position, { z: 10 })`, факел разгорается, кольцо проворачивается. **`from`, а не `to`**: в JSX сцена уже в конечном виде, и при reduced motion (таймлайн не создаётся) она остаётся красивой. `frameloop="demand"` + `onUpdate: invalidate` — кадр рисуется только когда что-то двигается.
+- **`battle/D20.tsx`** — таймлайн броска: позиции `"<"` и `"-=0.6"`, `bounce.out`, вспышка крита/провала через `yoyo`, `onComplete` → `settle()` в React. `dependencies: [roll?.id]` и `revertOnUpdate: false`: следующий бросок стартует с текущего положения.
 
-### 5. Производительность и доступность
-- Анимируем только `transform` и `opacity`. Они обрабатываются композитором на GPU, без layout и paint (в отличие от `top`, `width`).
-- **prefers-reduced-motion:**
-  - `MotionConfig reducedMotion="user"` в `template.tsx` отключает transform-анимации Motion;
-  - хук `useReducedMotion()` из motion: GSAP-анимации не создаются (`if (reduceMotion) return`), фигура не вращается, частицы стоят, hover меняет цвет мгновенно, pin-секция не закрепляется.
-- Остановка рендера: hero через `frameloop="never"` вне экрана, вторая сцена через `frameloop="demand"`.
-- `dpr={[1, 2]}` на обоих канвасах.
+### 4. Motion
+- **`battle/RollResult.tsx`** — счётчик на `useMotionValue` + `animate` + `useTransform`: число меняется каждый кадр без ре-рендеров React.
+- **`battle/DragonHp.tsx`** — полоса HP через `scaleX` (transform, без layout), тряска при уроне через `useAnimate` (императивно, это не setState в эффекте).
+- **`battle/RollLog.tsx`** — `AnimatePresence mode="popLayout"` + `layout`: новая запись въезжает, старые сдвигаются, пятая уходит с exit.
+- **`bestiary/Bestiary.tsx`** — variants с `delayChildren: stagger(0.06)` (`staggerChildren` в motion 14 устарел); `layoutId` (shared element): карточка «вырастает» в модалку. Variants на `<li>`, `layoutId` на кнопке — анимации не спорят.
+- `whileHover` / `whileTap` на кнопках и карточках; `MotionConfig reducedMotion="user"` и переход страниц в **`app/template.tsx`** (только opacity: `transform` на предке сломал бы pin).
 
-### 6. Next.js: SEO, адаптив, экспорт
-- `metadata` в `src/app/layout.tsx` (title template, description, OpenGraph) и своя `metadata` в `src/app/work/page.tsx`.
-- Семантика: `header`/`nav`/`main`/`section` с `aria-labelledby`/`footer`, один `h1` на страницу, кнопки — это `<button>`, ссылки — `<Link>`.
-- Адаптив проверен на ширине 375px (`h-svh`, адаптивные размеры шрифтов, масштаб 3D по `viewport.width`).
-- `next.config.ts`: `output: "export"`, `basePath` из `NEXT_PUBLIC_BASE_PATH`, `images.unoptimized` (на статике нет сервера оптимизации картинок). `<Link>` сам подставляет `basePath`.
+### 5. React-состояние (`battle/BattleContext.tsx`, `lib/dnd.ts`)
+- `useReducer` + Context. Reducer чистый (StrictMode вызывает его дважды); защита от двойного броска и в reducer, и `disabled` на кнопке.
+- **Случайность только в обработчике клика**: `roll()` вызывает `resolveAttack(rollDie(20))` и отправляет в reducer готовый результат. В рендере нет `Math.random` — иначе ошибка гидрации и правило линтера `purity`.
+- Правила (`resolveAttack`, `abilityModifier`) — функции в `lib/dnd.ts`, их легко покрыть тестами.
+- Поток броска: клик → `roll()` → `state.pending` → таймлайн `D20` → `onComplete` → `settle()` → HP, лог, счётчик, тряска, поза дракона в hero.
+
+### 6. Next.js и доступность
+- `metadata` (title template, OpenGraph) в `app/layout.tsx` и `app/bestiary/page.tsx`; шрифты `Cormorant_SC` и `Alegreya` через `next/font/google` с кириллицей.
+- `next.config.ts`: `output: "export"`, `basePath` из `NEXT_PUBLIC_BASE_PATH`. Ссылки только через `<Link>`, он сам подставляет `basePath`.
+- prefers-reduced-motion: нет Float, крыльев, слежения и огня (клик — вспышка глаз), Sparkles стоят, нет reveal и pin, бросок мгновенный, без тряски и счётчика, layout-анимации отключает `MotionConfig`.
+- `aria-live` на результате броска; модалка бестиария — `role="dialog"`, `aria-modal`, фокус на «Закрыть», Escape, возврат фокуса на карточку.
+- Адаптив проверен на 375px: 3D масштабируется по `viewport.width`, кость ещё и по высоте экрана в пикселях (интерфейс боя занимает фиксированные пиксели), кнопки не ниже 44px, модалка прокручивается.
 
 ## Чего здесь нет (и что сказать)
-- **glTF-модели:** их грузят через `useGLTF` из drei внутри `<Suspense>`, сжимают Draco/Meshopt, текстуры переводят в KTX2. В демо модели не используются: геометрия процедурная.
-- **Lottie** не подключал, потому что для него нужен JSON из After Effects (Bodymovin). Подключается через `lottie-react`: `<Lottie animationData={json} loop />`.
-- **dispose:** R3F сам вызывает `dispose()` у геометрий и материалов при размонтировании. В чистом three.js это делается руками.
+- **glTF-модели:** грузят через `useGLTF` внутри `<Suspense>`, сжимают Draco/Meshopt, текстуры — KTX2. Здесь геометрия процедурная.
+- **Постпроцессинг (Bloom):** отдельный пакет `@react-three/postprocessing`, не подключал.
+- **Shadow maps:** дорого; вместо них `ContactShadows` под костью.
+- **drei `Text` / `Environment preset`:** тянут шрифт и HDR из сети. Цифры кости — `CanvasTexture` с системным шрифтом.
+- **drei `Html`:** бейдж HP над головой дракона планировался через `<Html>` (отдельный React-root), но в dev-режиме React 19 StrictMode его двойной mount/unmount падает с `removeChild`. Бейдж вынесен в обычный DOM hero.
+- **Lottie:** нужен JSON из After Effects; подключается через `lottie-react`.
+- **drag / `Reorder`:** демо и так насыщено; `drag` + `dragConstraints` — это два пропа.
+- **dispose:** R3F сам вызывает `dispose()` у геометрий, материалов и текстур при размонтировании.
