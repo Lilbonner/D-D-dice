@@ -24,6 +24,9 @@ const WORLD_X = new THREE.Vector3(1, 0, 0);
 const WORLD_Y = new THREE.Vector3(0, 1, 0);
 const axis = new THREE.Vector3();
 const worldQuaternion = new THREE.Quaternion();
+// Поза шеи и головы из анимации — до нашего доворота за курсором (см. useFrame с приоритетом −1).
+const neckPose = new THREE.Quaternion();
+const headPose = new THREE.Quaternion();
 
 // Доворот кости вокруг мировой оси поверх позы, которую в этом кадре уже выставила анимация.
 // Мировую ось переводим в локальные координаты кости и вращаем вокруг неё.
@@ -57,6 +60,8 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
   const fireDelay = useRef(0);
   const yaw = useRef(0);
   const pitch = useRef(0);
+  // Был ли в прошлом кадре доворот головы (тогда перед миксером его нужно откатить).
+  const tracked = useRef(false);
   // State меняется только по событиям (hover, клик, конец анимации), а не каждый кадр.
   const [hovered, setHovered] = useState(false);
   const [breathing, setBreathing] = useState(false);
@@ -117,6 +122,17 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
     return () => mixer.removeEventListener("finished", onFinished);
   }, []);
 
+  // Откат доворота прошлого кадра ДО обновления миксера: приоритет −1 выполняется раньше,
+  // чем useFrame внутри useAnimations (приоритет 0). Зачем: AnimationMixer не перезаписывает кость,
+  // если значение в клипе не изменилось с прошлого кадра (в Idle шея неподвижна). Без отката
+  // доворот ложился бы поверх прошлого доворота — и голова закручивалась по кругу.
+  useFrame(() => {
+    if (!tracked.current) return;
+    rig.current.neck.quaternion.copy(neckPose);
+    rig.current.head.quaternion.copy(headPose);
+    tracked.current = false;
+  }, -1);
+
   useFrame((state, delta) => {
     // Огонь стартует с задержкой — когда голова в анимации идёт вперёд. FireBreath только читает fireRef.
     if (fireDelay.current > 0) {
@@ -129,6 +145,10 @@ export function Dragon({ mouthRef, fireRef, reduceMotion }: Props) {
     // Голова следит за курсором поверх анимации: миксер уже выставил кости в этом кадре
     // (useAnimations подписан на кадр раньше). Шея берёт 40% поворота, голова — 60%.
     if (!reduceMotion) {
+      // Запоминаем позу из анимации — следующий кадр начнётся с отката к ней.
+      neckPose.copy(rig.current.neck.quaternion);
+      headPose.copy(rig.current.head.quaternion);
+      tracked.current = true;
       const tracking = !defeated;
       // damp = lerp с долей 1 - e^(-λ·delta): скорость догоняния не зависит от FPS.
       yaw.current = damp(yaw.current, tracking ? state.pointer.x * 0.6 : 0, 4, delta);
